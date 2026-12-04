@@ -268,3 +268,21 @@ test('사진 경로: 없는 파일은 404, 폴더 밖은 읽지 않음', async (
     assert.equal((await fetch(base + path)).status, 404, path);
   }
 });
+
+test('AI: 503은 다시 시도하고, 400은 바로 실패', async () => {
+  const ok = { candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: '', picks: [{ id: 'a', reason: '' }] }) }] } }] };
+  const ask = (statuses) => {
+    let calls = 0;
+    const ai = createAI({ provider: 'gemini', key: 'k' }, async () => new Response(JSON.stringify(ok), { status: statuses[calls++] }));
+    return [ai.recommend({ region: '경주', days: 1, preference: '', candidates: [{ id: 'a', type: 'food', name: 'x' }] }), () => calls];
+  };
+  const [good, goodCalls] = ask([503, 200]);
+  assert.equal((await good).picks.length, 1);
+  assert.equal(goodCalls(), 2);
+  const [busy, busyCalls] = ask([503, 503, 503]);
+  await assert.rejects(busy, /혼잡/);
+  assert.equal(busyCalls(), 3);
+  const [bad, badCalls] = ask([400]);
+  await assert.rejects(bad, /모델 이름/);
+  assert.equal(badCalls(), 1);
+});

@@ -1,5 +1,7 @@
 // AI 맞춤 추천 (OpenAI GPT 또는 Google Gemini). 키는 서버에서만 사용합니다.
 // AI는 검색으로 찾은 후보 안에서만 고르며, 목록에 없는 장소는 서버가 버립니다.
+import { setTimeout as sleep } from 'node:timers/promises';
+
 const DEFAULT_MODEL = { openai: 'gpt-6-luna', gemini: 'gemini-3.8-flash' };
 
 const SCHEMA = {
@@ -35,16 +37,25 @@ export function aiSettings(env = process.env) {
 
 export function createAI({ provider, key, model = DEFAULT_MODEL[provider] }, fetchImpl = fetch) {
   async function post(url, headers, body) {
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60000),
-    });
+    let res;
+    // 500·503 은 AI 회사의 일시적인 오류라 1초, 2초 뒤에 다시 시도
+    for (let attempt = 0; ; attempt++) {
+      res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (![500, 503].includes(res.status) || attempt === 2) break;
+      await sleep(1000 * 2 ** attempt);
+    }
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       console.error('AI 응답 오류', res.status, text.slice(0, 500));
-      throw new Error(`AI 호출 실패 (${res.status}). 키, 결제 설정, 모델 이름을 확인해 주세요.`);
+      throw new Error(`AI 호출 실패 (${res.status}). ${[500, 503].includes(res.status)
+        ? 'AI 서버가 혼잡해요. 잠시 후 다시 시도해 주세요.'
+        : res.status === 429 ? '호출 한도를 넘었어요. 잠시 후 다시 시도하거나 사용량을 확인해 주세요.'
+        : '키, 결제 설정, 모델 이름을 확인해 주세요.'}`);
     }
     return res.json();
   }
