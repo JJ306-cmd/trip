@@ -157,3 +157,11 @@ svg.sketch { width:100%; height:100%; display:block; }
   #view-result[data-tab=map] .trip-head { display:none; }
   #view-result[data-tab=map] #plan, #view-result[data-tab=map] #plan-empty { display:none; }
 }
+
+.trip-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.trip-actions button { padding:6px 12px; font-size:13px; border:0; border-radius:999px; background:#ffffffe6; }
+.saved { list-style:none; margin:8px 0; padding:0; display:grid; gap:8px; }
+.saved li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px 16px; background:#fff; border-radius:12px; box-shadow:var(--shadow); }
+.saved a { font-size:15px; font-weight:700; }
+
+.stop .remove { margin-top:6px; padding:4px 10px; font-size:12px; border:1px solid #d5dbe5; border-radius:999px; background:#fff; color:#555; }

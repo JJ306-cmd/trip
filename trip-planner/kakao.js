@@ -56,12 +56,14 @@ export function createKakao(key, fetchImpl = fetch) {
     solo: ['산책길', '미술관', '사찰'],
   };
 
-  async function places(region, companion) {
+  async function places(region, companion, want = '') {
     const center = await geocode(region);
     if (!center) return null;
     const near = { x: center.lng, y: center.lat, radius: 20000, size: 15 };
     const kw = async (query, code) =>
       (await local('keyword', { ...near, query, category_group_code: code })).documents || [];
+    // 먹고 싶은 음식이 있으면 음식점과 카페에서 먼저 찾고, 그 뒤에 일반 맛집을 채움
+    const wanted = want ? await Promise.all([kw(`${region} ${want}`, 'FD6'), kw(`${region} ${want}`, 'CE7')]) : [];
     const [food, spot, sight, culture] = await Promise.all([
       kw(`${region} 맛집`, 'FD6'),
       kw(`${region} 가볼만한곳`, 'AT4'),
@@ -76,7 +78,7 @@ export function createKakao(key, fetchImpl = fetch) {
     const themed = await Promise.all((THEMES[companion] || []).flatMap((word) =>
       ['AT4', 'CT1'].map((code) => kw(`${region} ${word}`, code))));
     return {
-      center, foods: merge([food], 'food'),
+      center, foods: merge([...wanted, food], 'food'), wanted: wanted.some((l) => l.length),
       attractions: merge([...themed.filter((list) => list.length), spot, sight, extra, culture], 'attraction'),
     };
   }

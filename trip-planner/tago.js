@@ -51,11 +51,22 @@ export function createTago(key, fetchImpl = fetch) {
     return [data.response.body.items?.item || []].flat().map(lower);
   }
 
-  // 이름 후보를 차례로 시도
+  // 호출 이름 후보를 차례로 시도: 서비스 이름(…Service 유무) × 첫 글자 대소문자. 되는 조합은 기억해 다음부터 바로 사용
+  const worked = new Map();
   async function first(service, operations, params) {
     let error;
     for (const operation of operations) {
-      try { return await call(service, operation, params); } catch (e) { error = e; }
+      const lowerFirst = operation[0].toLowerCase() + operation.slice(1);
+      const tries = [[service, operation], [service, lowerFirst], [`${service}Service`, lowerFirst], [`${service}Service`, operation]];
+      const known = worked.get(operation);
+      if (known) tries.unshift(known);
+      for (const [svc, op] of tries) {
+        try {
+          const rows = await call(svc, op, params);
+          worked.set(operation, [svc, op]);
+          return rows;
+        } catch (e) { error ??= e; }
+      }
     }
     throw error;
   }
@@ -68,8 +79,8 @@ export function createTago(key, fetchImpl = fetch) {
     if (kind === 'train') {
       // 기차역은 도시별로 조회
       list = [];
-      for (const city of await call(info.service, 'GetCtyCodeList')) {
-        const stations = await call(info.service, 'GetCtyAcctoTrainSttnList', { cityCode: city.citycode });
+      for (const city of await first(info.service, ['GetCtyCodeList'])) {
+        const stations = await first(info.service, ['GetCtyAcctoTrainSttnList'], { cityCode: city.citycode });
         list.push(...stations.map((s) => ({ id: s.nodeid, name: s.nodename, city: city.cityname })));
       }
     } else {

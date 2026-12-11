@@ -7,7 +7,7 @@ import { createWeather } from './weather.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createKakao } from './kakao.js';
 import { demo } from './demo.js';
-import { addTourPhotos, tourParking } from './extras.js';
+import { addTourPhotos, tourParking, tourHours } from './extras.js';
 import { aiSettings, createAI } from './ai.js';
 import { estimateLeg } from './public/planner.js';
 
@@ -25,7 +25,7 @@ const FILES = {
 const validPoint = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) &&
   Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
 
-export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKakao(restKey) : null, ai = null, placeParking = tourParking, tago = null, weather = null, limiter = createLimiter(), trustProxy = false } = {}) {
+export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKakao(restKey) : null, ai = null, placeParking = tourParking, placeHours = tourHours, tago = null, weather = null, limiter = createLimiter(), trustProxy = false } = {}) {
   const send = (res, status, body, type = 'application/json') => {
     res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` });
     res.end(type === 'application/json' ? JSON.stringify(body) : body);
@@ -63,9 +63,11 @@ export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKa
         if (!region) return send(res, 400, { error: '여행할 지역을 입력해 주세요.' });
         if (!kakao) {
           if (!region.includes('경주')) return send(res, 400, { error: 'API 키가 없어 예시 지역 "경주"만 검색할 수 있어요.' });
-          return send(res, 200, { ...demo, demo: true });
+          const want = (url.searchParams.get('food') || '').trim().slice(0, 20);
+          const hit = demo.foods.filter((f) => `${f.name} ${f.category}`.includes(want));
+          return send(res, 200, { ...demo, demo: true, ...(want && hit.length ? { foods: hit, wanted: true } : {}) });
         }
-        const found = await kakao.places(region, url.searchParams.get('companion'));
+        const found = await kakao.places(region, url.searchParams.get('companion'), (url.searchParams.get('food') || '').trim().slice(0, 20));
         if (!found) return send(res, 404, { error: `"${region}" 지역을 찾지 못했어요. 시·군·구 이름으로 검색해 보세요.` });
         return send(res, 200, await addTourPhotos(found));
       }
@@ -80,14 +82,14 @@ export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKa
 
       if (url.pathname === '/api/weather') {
         const lat = Number(url.searchParams.get('lat') || NaN), lng = Number(url.searchParams.get('lng') || NaN);
-        if (!weather) return send(res, 400, { error: '.env 에 공공데이터 키를 넣어 주세요.' });
+        if (!weather) return send(res, 400, { error: '지금은 쓸 수 없는 기능이에요.' });
         if (!validPoint({ lat, lng })) return send(res, 400, { error: '잘못된 요청이에요.' });
         try { return send(res, 200, await weather(lat, lng)); }
-        catch (e) { console.error(e.message); return send(res, 502, { error: e.message.startsWith('날씨') ? e.message : '날씨를 가져오지 못했어요.' }); }
+        catch (e) { console.error(e.message); return send(res, 502, { error: '날씨를 가져오지 못했어요.' }); }
       }
 
       if (url.pathname.startsWith('/api/tickets/')) {
-        if (!tago) return send(res, 400, { error: '.env 에 공공데이터 키를 넣어 주세요.' });
+        if (!tago) return send(res, 400, { error: '지금은 쓸 수 없는 기능이에요.' });
         const get = (name) => url.searchParams.get(name) || '';
         const kind = get('kind');
         if (!Object.hasOwn(KINDS, kind)) return send(res, 400, { error: '잘못된 요청이에요.' });
@@ -107,8 +109,14 @@ export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKa
           }
         } catch (e) {
           console.error(e.message);
-          return send(res, 502, { error: e.message.startsWith('시간표') ? e.message : '시간표를 가져오지 못했어요.' });
+          return send(res, 502, { error: '시간표를 가져오지 못했어요. 잠시 후 다시 시도해 주세요.' });
         }
+      }
+
+      if (url.pathname === '/api/hours') {
+        const lat = Number(url.searchParams.get('lat') || NaN), lng = Number(url.searchParams.get('lng') || NaN);
+        if (!validPoint({ lat, lng })) return send(res, 400, { error: '잘못된 요청이에요.' });
+        return send(res, 200, await placeHours({ name: (url.searchParams.get('name') || '').slice(0, 80), lat, lng }));
       }
 
       if (url.pathname === '/api/parking') {
@@ -121,7 +129,7 @@ export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKa
       }
 
       if (req.method === 'POST' && url.pathname === '/api/ai/recommend') {
-        if (!ai) return send(res, 400, { error: '.env 에 AI 키를 넣어 주세요.' });
+        if (!ai) return send(res, 400, { error: '지금은 쓸 수 없는 기능이에요.' });
         // 다른 웹사이트가 몰래 호출해 요금이 나가지 않도록 JSON 요청만 허용
         if (!String(req.headers['content-type']).startsWith('application/json'))
           return send(res, 415, { error: '잘못된 요청이에요.' });
@@ -162,7 +170,7 @@ export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKa
       send(res, 404, { error: '없는 주소예요.' });
     } catch (e) {
       console.error(e);
-      send(res, 502, { error: '정보를 가져오지 못했어요. 서버 창의 오류 메시지를 확인해 주세요.' });
+      send(res, 502, { error: '정보를 가져오지 못했어요. 잠시 후 다시 시도해 주세요.' });
     }
   });
 }

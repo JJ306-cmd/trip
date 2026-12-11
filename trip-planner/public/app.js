@@ -265,7 +265,7 @@ $('search').addEventListener('submit', async (event) => {
   status('추천 장소를 찾는 중…');
   const mine = ++version;
   try {
-    const found = await api(`/api/places?region=${encodeURIComponent($('region').value.trim())}&companion=${$('companion').value}`);
+    const found = await api(`/api/places?region=${encodeURIComponent($('region').value.trim())}&companion=${$('companion').value}&food=${encodeURIComponent($('want').value.trim())}`);
     if (mine !== version) return;
     data = found;
     guide.stop();
@@ -274,9 +274,11 @@ $('search').addEventListener('submit', async (event) => {
     $('trip-title').textContent = '내 일정';
     $('trip-tags').replaceChildren();
     renderPicks();
+    const want = $('want').value.trim();
+    if (want) status(data.wanted ? `"${want}" 검색 결과가 맛집 목록 위쪽에 나와요.` : `"${want}"에 맞는 곳을 찾지 못해 일반 맛집을 보여드려요.`);
     loadWeather(data.center);
     map(data.attractions.slice(0, 10).map((p, i) => ({ ...p, n: i + 1 })), []);
-    status('');
+    if (!want) status('');
   } catch (e) { status(e.message); }
   finally { button.disabled = false; }
 });
@@ -342,7 +344,10 @@ async function build() {
       result.push({ origin: ordered.length ? origin : null, points, route, rows: schedule(ordered, legSeconds, startMinute) });
     }
     if (mine !== version) return;
-    plan = { id: mine, days: result, mode: travel, go, back: back && { ...back } };
+    const [rh, rm] = ($('return-time').value || '').split(':').map(Number);
+    plan = { id: mine, days: result, mode: travel, go, back: back && { ...back }, places,
+      form: { days, companion: $('companion').value, start: $('start-time').value, returnTime: $('return-time').value, origin: query, date: $('trip-date').value },
+      returnAt: $('return-time').value ? rh * 60 + rm : null, budget: Number($('budget').value) || null };
     const period = $('days').selectedOptions[0].textContent;
     $('trip-title').textContent = `${data.center.name} ${period}`;
     $('trip-tags').replaceChildren(...[companionLabel(), travel === 'car' ? '자차' : '대중교통', `장소 ${places.length}곳`]
@@ -352,6 +357,15 @@ async function build() {
     return true;
   } catch (e) { status(e.message); }
   finally { $('build').disabled = false; }
+}
+
+// 요금을 아는 교통비만 합산 (식비·입장료·숙박은 데이터가 없어 포함하지 않음)
+function budgetText() {
+  if (!plan.budget) return '';
+  const fare = plan.days.reduce((sum, d) => sum + d.route.legs.reduce((t, l) => t + (l.fare || 0), 0), 0);
+  const toll = plan.days.reduce((sum, d) => sum + (d.route.toll || 0), 0);
+  const known = plan.mode === 'car' ? toll : fare;
+  return `입력한 1인 예산 ${plan.budget.toLocaleString()}원 중 ${plan.mode === 'car' ? '통행료' : '대중교통 요금'} 약 ${known.toLocaleString()}원은 확인됐어요. 식비·입장료·숙박비·왕복 교통비는 포함하지 않았어요.`;
 }
 
 const TYPE = { BUS: '버스', SUBWAY: '지하철', WALKING: '도보' };
@@ -384,6 +398,19 @@ function legView(leg, from, to, depart, arrive) {
 }
 
 const parkingCache = new Map();
+// 관광공사 안내문 그대로 보여 주고, 없으면 아무것도 표시하지 않음
+const hoursCache = new Map();
+function hoursView(place) {
+  const box = el('div', { className: 'meta' });
+  const key = `${place.name}|${place.lat},${place.lng}`;
+  if (!hoursCache.has(key))
+    hoursCache.set(key, api(`/api/hours?lat=${place.lat}&lng=${place.lng}&name=${encodeURIComponent(place.name)}`));
+  hoursCache.get(key).then(({ hours, closed }) => {
+    box.textContent = [hours && `이용시간 ${hours}`, closed && `휴무 ${closed}`].filter(Boolean).join(' · ');
+  }).catch(() => hoursCache.delete(key));
+  return box;
+}
+
 function parkingView(place) {
   const box = el('div', { className: 'meta', textContent: '주차장 확인 중…' });
   const key = `${place.name}|${place.lat},${place.lng}`;
@@ -469,7 +496,9 @@ function showDay(index) {
       el('div', {},
         el('strong', { textContent: r.place.name }),
         el('div', { className: 'meta', textContent: `${hhmm(r.begin)}–${hhmm(r.leave)}${r.label ? ' · ' + r.label : ''}${r.wait > 0 ? ` · 도착 후 여유 ${r.wait}분` : ''}` }),
+        !data.demo && hoursView(r.place),
         link(r.place.url, '장소 정보'),
+        plan.places.length > 1 && el('button', { type: 'button', className: 'remove', textContent: '일정에서 빼기', onclick: () => removePlace(r.place.id) }),
         plan.mode === 'car' && !data.demo && parkingView(r.place)),
     ));
   });
@@ -483,6 +512,8 @@ function showDay(index) {
       ? `이동 약 ${Math.round(total / 60)}분 · ${hhmm(end)} 종료${day.route.toll ? ` · 통행료 ${day.route.toll.toLocaleString()}원` : ''}`
       : '이 날은 배정된 장소가 없어요.' }),
     index === 0 && plan.go && el('p', { className: 'banner', textContent: `${plan.go.to} ${hhmm(plan.go.arrive)} 도착편에 맞춰 20분 뒤부터 계산했어요. 역·터미널에서 첫 장소까지의 이동은 출발지 칸에 입력하면 반영돼요.` }),
+    index === plan.days.length - 1 && !plan.back && plan.returnAt && end > plan.returnAt - 30 && el('p', { className: 'banner', textContent: `돌아갈 시각 ${hhmm(plan.returnAt)}에 늦을 수 있어요(일정 종료 ${hhmm(end)}). 돌아가는 이동 시간도 필요하니 장소를 줄여 보세요.` }),
+    index === plan.days.length - 1 && budgetText() && el('p', { className: 'banner', textContent: budgetText() }),
     index === plan.days.length - 1 && plan.back && end > plan.back.depart - 30 && el('p', { className: 'banner', textContent: `${hhmm(plan.back.depart)} ${plan.back.from} 출발편에 늦을 수 있어요(일정 종료 ${hhmm(end)}). 장소를 줄이거나 늦은 편을 고르세요.` }),
     end > 21 * 60 && el('p', { className: 'banner', textContent: '일정이 밤 9시를 넘어요. 장소를 줄여 보세요.' }),
     el('ol', { className: 'timeline' }, ...items),
@@ -504,6 +535,17 @@ function showDay(index) {
     })),
   );
   renderGuide(guide.state());
+}
+
+// 일정에서 뺀 장소는 추천 목록에서도 선택 해제 → 다시 계산하고 보던 날로 돌아옴
+async function removePlace(id) {
+  const box = $('p-' + id);
+  if (!box) return;
+  const day = plan.current;
+  box.checked = false;
+  updateCount();
+  if (await build()) showDay(Math.min(day, plan.days.length - 1));
+  else box.checked = true;
 }
 
 $('build').addEventListener('click', async () => { if (await build()) go('result'); });
@@ -533,11 +575,73 @@ hasWeather = config.weather;
 submit.disabled = false;
 $('hero-search').querySelector('button').disabled = false;
 if (!config.live) {
-  $('banner').textContent = '예시 모드: 경주만 검색할 수 있고, 식당은 가상이며 이동시간은 추정치예요. 실제 정보는 카카오 API 키를 넣으면 나와요.';
+  $('banner').textContent = '예시 모드: 경주만 검색할 수 있고, 식당은 가상이며 이동시간은 추정치예요.';
   $('banner').hidden = false;
   $('region').value = '경주';
   $('origin').disabled = true;
 }
+/* ---------- 저장·공유 ---------- */
+// 일정을 만든 조건과 고른 장소만 담음 (좌표 포함이라 공유받는 쪽은 장소 검색이 필요 없음)
+const clip = (v, n) => String(v ?? '').slice(0, n);
+function snapshot() {
+  return { v: 1, region: data.center, days: plan.form.days, k: plan.form.companion, m: plan.mode, t: plan.form.start,
+    r: plan.form.returnTime, b: plan.budget, o: plan.form.origin, d: plan.form.date,
+    p: plan.places.map((x) => [x.id, x.type, x.name, x.lat, x.lng, x.category || '', x.address || '']) };
+}
+const encode = (obj) => btoa(unescape(encodeURIComponent(JSON.stringify(obj)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function decode(text) {
+  try {
+    const o = JSON.parse(decodeURIComponent(escape(atob(text.replace(/-/g, '+').replace(/_/g, '/')))));
+    const places = (Array.isArray(o.p) ? o.p : []).slice(0, 30)
+      .filter((x) => Array.isArray(x) && Number.isFinite(+x[3]) && Number.isFinite(+x[4]) && ['attraction', 'food'].includes(x[1]))
+      .map((x) => ({ id: clip(x[0], 40), type: x[1], name: clip(x[2], 60), lat: +x[3], lng: +x[4], category: clip(x[5], 60), address: clip(x[6], 100) }));
+    if (!places.length || !o.region || !Number.isFinite(+o.region.lat) || !Number.isFinite(+o.region.lng)) return null;
+    return { ...o, places, region: { name: clip(o.region.name, 40), lat: +o.region.lat, lng: +o.region.lng } };
+  } catch { return null; }
+}
+async function restore(o) {
+  const set = (id, v) => { if (v != null) $(id).value = v; };
+  data = { center: o.region, attractions: o.places.filter((x) => x.type === 'attraction'), foods: o.places.filter((x) => x.type === 'food'), demo: !config.live };
+  set('region', o.region.name); set('days', [1, 2, 3].includes(+o.days) ? o.days : 2); set('companion', o.k); set('start-time', o.t);
+  set('return-time', o.r); set('budget', o.b); set('origin', o.o); set('trip-date', o.d);
+  const radio = document.querySelector(`input[name=mode][value=${o.m === 'transit' ? 'transit' : 'car'}]`);
+  radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true }));
+  renderPicks();
+  for (const box of document.querySelectorAll('.places input')) box.checked = true; // 보낸 사람이 고른 장소만 목록에 있음
+  updateCount();
+  loadWeather(data.center);
+  if (await build()) go('result');
+}
+const share = () => `${location.origin}/#s=${encode(snapshot())}`;
+$('share').addEventListener('click', async () => {
+  if (!plan) return;
+  const url = share();
+  try { await navigator.clipboard.writeText(url); status('링크를 복사했어요. 받은 사람은 같은 일정을 열어 볼 수 있어요.'); }
+  catch { window.prompt('이 링크를 복사하세요', url); }
+});
+const KEY = 'trips';
+const loadTrips = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+function renderSaved() {
+  const list = loadTrips();
+  $('saved').hidden = !list.length;
+  $('saved-list').replaceChildren(...list.map((t, i) => el('li', {},
+    el('a', { href: `/#s=${encode(t.snap)}`, textContent: t.title }),
+    el('button', { type: 'button', textContent: '삭제', onclick: () => {
+      try { localStorage.setItem(KEY, JSON.stringify(list.filter((_, j) => j !== i))); } catch {}
+      renderSaved();
+    } }))));
+}
+$('save').addEventListener('click', () => {
+  if (!plan) return;
+  const list = [{ title: $('trip-title').textContent, snap: snapshot() }, ...loadTrips()].slice(0, 10);
+  try { localStorage.setItem(KEY, JSON.stringify(list)); status('이 기기에 저장했어요. 홈 화면에서 다시 열 수 있어요.'); }
+  catch { status('저장하지 못했어요. 브라우저가 저장을 막고 있어요.'); }
+  renderSaved();
+});
+renderSaved();
+
 // 새로고침한 경우 일정이 없으므로 결과 화면 대신 첫 화면
-if (location.hash === '#result') history.replaceState(null, '', '#home');
+const shared = location.hash.startsWith('#s=') ? decode(location.hash.slice(3)) : null;
+if (location.hash === '#result' || location.hash.startsWith('#s=')) history.replaceState(null, '', '#home');
 applyView();
+if (shared) restore(shared); // 링크로 들어온 경우 바로 일정을 만듦

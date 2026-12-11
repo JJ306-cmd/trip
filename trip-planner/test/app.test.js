@@ -4,7 +4,7 @@ import { splitDays, orderDay, schedule, estimateLeg, MAX_FOODS_PER_DAY } from '.
 import { demo } from '../demo.js';
 import { createApp } from '../server.js';
 import { createKakao } from '../kakao.js';
-import { addTourPhotos, tourParking, judgeParking } from '../extras.js';
+import { addTourPhotos, tourParking, tourHours, judgeParking } from '../extras.js';
 import { createTago, toMinute, todayKST } from '../tago.js';
 import { createLimiter } from '../limit.js';
 import { createGuide, carCourseLinks } from '../public/guide.js';
@@ -157,6 +157,38 @@ test('장소 주차 여부 판단', async () => {
   assert.equal((await tourParking(a, '', fake)).status, 'unknown');
 });
 
+test('이용시간 서버 응답', async (t) => {
+  const server = createApp({ placeHours: async (p) => ({ hours: p.name, closed: '' }) }).listen(0);
+  t.after(() => server.close());
+  const base = `http://localhost:${server.address().port}/api/hours`;
+  assert.equal((await (await fetch(`${base}?lat=35.8&lng=129.2&name=x`)).json()).hours, 'x');
+  assert.equal((await fetch(base)).status, 400);
+});
+
+test('이용시간·휴무일: 원문을 그대로 전달, 없으면 빈 값', async () => {
+  const fake = (intro) => async (url) => new Response(JSON.stringify({ response: { body: { items: { item:
+    url.includes('detailIntro2') ? [intro] : [{ title: a.name, contentid: '1', contenttypeid: '12' }] } } } }));
+  assert.deepEqual(await tourHours(a, 'k', fake({ usetime: '09:00~18:00<br>입장 마감 17:00', restdate: '매주 월요일' })),
+    { hours: '09:00~18:00 입장 마감 17:00', closed: '매주 월요일' });
+  assert.deepEqual(await tourHours(a, 'k', fake({ parking: '가능' })), { hours: '', closed: '' });
+  assert.deepEqual(await tourHours(a, '', fake({ usetime: 'x' })), { hours: '', closed: '' });
+});
+
+test('시간표: 호출 이름이 달라도 되는 조합을 찾아 기억', async () => {
+  const urls = [];
+  const fake = async (url) => {
+    urls.push(url.split('?')[0]);
+    return url.includes('/TrainInfoService/getStrtpntAlocFndTrainInfo')
+      ? new Response(JSON.stringify({ response: { header: { resultCode: '00' }, body: { items: { item: { depplandtime: '20261211093000', arrplandtime: '20261211113000', trainno: '1' } } } } }))
+      : new Response('<error/>', { status: 404 });
+  };
+  const tago = createTago('k', fake);
+  assert.equal((await tago.timetable('train', 'a', 'b', '2026-12-11'))[0].depart, 570);
+  const used = urls.length;
+  await tago.timetable('train', 'a', 'b', '2026-12-11');
+  assert.equal(urls.length - used, 1); // 두 번째부터는 바로 성공한 조합만 호출
+});
+
 test('시간표 시각 해석', () => {
   assert.equal(toMinute('20261127093000'), 570);
   assert.equal(toMinute(202611270930), 570);
@@ -270,19 +302,47 @@ test('사진 경로: 없는 파일은 404, 폴더 밖은 읽지 않음', async (
 });
 
 test('AI: 503은 다시 시도하고, 400은 바로 실패', async () => {
-  const ok = { candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: '', picks: [{ id: 'a', reason: '' }] }) }] } }] };
+  const ok = { usageMetadata: { totalTokenCount: 321 }, candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: '', picks: [{ id: 'a', reason: '' }] }) }] } }] };
   const ask = (statuses) => {
     let calls = 0;
     const ai = createAI({ provider: 'gemini', key: 'k' }, async () => new Response(JSON.stringify(ok), { status: statuses[calls++] }));
     return [ai.recommend({ region: '경주', days: 1, preference: '', candidates: [{ id: 'a', type: 'food', name: 'x' }] }), () => calls];
   };
   const [good, goodCalls] = ask([503, 200]);
-  assert.equal((await good).picks.length, 1);
+  const answer = await good;
+  assert.equal(answer.picks.length, 1);
+  assert.equal(answer.tokens, 321);
   assert.equal(goodCalls(), 2);
   const [busy, busyCalls] = ask([503, 503, 503]);
   await assert.rejects(busy, /혼잡/);
   assert.equal(busyCalls(), 3);
   const [bad, badCalls] = ask([400]);
-  await assert.rejects(bad, /모델 이름/);
+  await assert.rejects(bad, /AI 추천을 지금은 쓸 수 없/);
   assert.equal(badCalls(), 1);
+});
+
+test('AI: 지역 제한 오류도 화면에는 쉬운 말로, 원인은 로그에', async (t) => {
+  const logs = [];
+  t.mock.method(console, 'error', (...a) => logs.push(a.join(' ')));
+  const ai = createAI({ provider: 'gemini', key: 'k' }, async () => new Response('{"error":{"message":"User location is not supported for the API use."}}', { status: 400 }));
+  await assert.rejects(ai.recommend({ region: '경주', days: 1, preference: '', candidates: [{ id: 'a', type: 'food', name: 'x' }] }), (e) => /AI 추천을 지금은 쓸 수 없/.test(e.message) && !/지역|키|모델/.test(e.message));
+  assert.ok(logs.some((l) => l.includes('서버 지역')));
+});
+
+test('먹고 싶은 음식: 음식점·카페에서 먼저 찾고 없으면 일반 맛집', async () => {
+  const seen = [];
+  const fake = async (url) => {
+    const q = new URL(url).searchParams;
+    seen.push(`${q.get('query')}|${q.get('category_group_code')}`);
+    const doc = q.get('query') === '경주 냉면' && q.get('category_group_code') === 'FD6'
+      ? [{ id: 'w1', place_name: '냉면집', x: '129', y: '35' }] : [{ id: 'g1', place_name: '일반집', x: '129', y: '35' }];
+    return new Response(JSON.stringify({ documents: doc }));
+  };
+  const found = await createKakao('k', fake).places('경주', 'family', '냉면');
+  assert.ok(seen.includes('경주 냉면|FD6') && seen.includes('경주 냉면|CE7'));
+  assert.equal(found.foods[0].name, '냉면집');
+  assert.equal(found.wanted, true);
+  seen.length = 0;
+  assert.equal((await createKakao('k', fake).places('경주', 'family')).wanted, false);
+  assert.ok(!seen.some((s) => s.startsWith('경주 냉면')));
 });

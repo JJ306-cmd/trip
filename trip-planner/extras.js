@@ -42,28 +42,47 @@ export function judgeParking(text) {
   return no && !yes ? 'no' : yes && !no ? 'yes' : 'unknown';
 }
 
-export async function tourParking(place, key = process.env.TOUR_API_KEY, fetchImpl = fetch) {
-  const none = { status: 'unknown', text: '' };
-  if (!key || !place.name) return none;
+const clean = (value) => String(value).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+
+// 이름과 위치가 같은 관광공사 장소의 소개정보 (없으면 null)
+async function tourIntro(place, key, fetchImpl) {
+  if (!key || !place.name) return null;
   const get = async (path, params) => {
     const query = new URLSearchParams({ serviceKey: key, MobileOS: 'ETC', MobileApp: 'TripPlanner', _type: 'json', ...params });
     const res = await fetchImpl(`${API}/${path}?${query}`, { signal: AbortSignal.timeout(8000) });
     return [(await res.json())?.response?.body?.items?.item || []].flat();
   };
+  const near = await get('locationBasedList2', { mapX: place.lng, mapY: place.lat, radius: 500, arrange: 'E', numOfRows: 100 });
+  const hit = near.find((i) => plain(i.title) === plain(place.name));
+  if (!hit) return null;
+  return (await get('detailIntro2', { contentId: hit.contentid, contentTypeId: hit.contenttypeid }))[0] || null;
+}
+
+// 유형마다 항목 이름이 다름(parking, parkingculture, parkingfood 등). 요금 항목은 제외
+export async function tourParking(place, key = process.env.TOUR_API_KEY, fetchImpl = fetch) {
   try {
-    const near = await get('locationBasedList2', { mapX: place.lng, mapY: place.lat, radius: 500, arrange: 'E', numOfRows: 100 });
-    const hit = near.find((i) => plain(i.title) === plain(place.name));
-    if (!hit) return none;
-    const [intro] = await get('detailIntro2', { contentId: hit.contentid, contentTypeId: hit.contenttypeid });
-    // 유형마다 항목 이름이 다름(parking, parkingculture, parkingfood 등). 요금 항목은 제외
+    const intro = await tourIntro(place, key, fetchImpl);
     const text = Object.entries(intro || {})
       .filter(([name, value]) => /^parking(?!fee)/.test(name) && value)
-      .map(([, value]) => String(value).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())
+      .map(([, value]) => clean(value))
       .join(' ').slice(0, 150);
     return { status: judgeParking(text), text };
   } catch (e) {
     console.warn('TourAPI 주차 정보를 가져오지 못했어요:', e.message);
-    return none;
+    return { status: 'unknown', text: '' };
+  }
+}
+
+// 이용시간·휴무일은 문장 형식이 제각각이라 해석하지 않고 원문만 보여줌
+// (유형별 항목: usetime, usetimeculture, usetimeleports, opentimefood / restdate, restdateculture …)
+export async function tourHours(place, key = process.env.TOUR_API_KEY, fetchImpl = fetch) {
+  try {
+    const intro = await tourIntro(place, key, fetchImpl);
+    const pick = (re) => Object.entries(intro || {}).filter(([name, v]) => re.test(name) && v).map(([, v]) => clean(v)).join(' ').slice(0, 150);
+    return { hours: pick(/^(usetime|opentime)/), closed: pick(/^restdate/) };
+  } catch (e) {
+    console.warn('TourAPI 이용시간을 가져오지 못했어요:', e.message);
+    return { hours: '', closed: '' };
   }
 }
 
