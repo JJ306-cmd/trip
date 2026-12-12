@@ -1,3 +1,4 @@
+import { buildChecklist } from './checklist.js';
 import { splitDays, orderDay, schedule, hhmm, MAX_FOODS_PER_DAY, MAX_ATTRACTIONS_PER_DAY } from './planner.js';
 import { initTickets, showTickets, travelTimes, onTravelChange } from './tickets.js';
 import { createGuide, carCourseLinks, toLink } from './guide.js';
@@ -32,6 +33,7 @@ const companionLabel = () => $('companion').selectedOptions[0].textContent;
 const dateOf = (index) => new Date(Date.parse($('trip-date').value) + index * 86400000).toISOString().slice(0, 10);
 
 function weatherText(index) {
+  if (!hasWeather) return ''; // 날씨 기능이 꺼져 있으면 표시하지 않음
   const date = dateOf(index);
   const w = forecast.find((f) => f.date === date);
   if (!w) return `${date} 날씨: ${weatherNote || '아직 예보가 없어요.'}`;
@@ -40,12 +42,12 @@ function weatherText(index) {
 const rainy = (index) => forecast.some((f) => f.date === dateOf(index) && f.pop >= 60);
 
 function showWeather() {
-  $('weather').replaceChildren(...Array.from({ length: Number($('days').value) }, (_, i) => el('div', { textContent: weatherText(i) })));
+  $('weather').replaceChildren(...Array.from({ length: Number($('days').value) }, (_, i) => weatherText(i)).filter(Boolean).map((t) => el('div', { textContent: t })));
 }
 
 async function loadWeather(center, mine) {
   forecast = [];
-  weatherNote = hasWeather ? '확인 중…' : '공공데이터 키가 필요해요.';
+  weatherNote = '확인 중…';
   showWeather();
   if (!hasWeather) return;
   try {
@@ -55,7 +57,34 @@ async function loadWeather(center, mine) {
     weatherNote = '';
   } catch (e) { if (data?.center !== center) return; weatherNote = e.message; }
   showWeather();
-  if (plan) showDay(plan.current);
+  if (plan) { showDay(plan.current); renderChecklist(); }
+}
+
+/* ---------- 여행 체크리스트: 조건에 맞춘 목록, 체크 상태는 이 기기에만 저장 ---------- */
+function renderChecklist() {
+  const box = $('checklist');
+  box.hidden = !plan;
+  if (!plan) return;
+  const f = plan.form;
+  const groups = buildChecklist({ days: f.days, companion: f.companion, mode: plan.mode, rainy: plan.days.some((_, i) => rainy(i)), date: f.date });
+  const key = `checks:${data.center.name}|${f.date}|${f.days}|${plan.mode}|${f.companion}`;
+  let done = [];
+  try { done = JSON.parse(localStorage.getItem(key)) || []; } catch {}
+  const total = groups.reduce((n, g) => n + g.items.length, 0);
+  const count = () => { $('check-count').textContent = `(${box.querySelectorAll('input:checked').length}/${total})`; };
+  $('check-body').replaceChildren(...groups.flatMap((g) => [
+    el('h4', { textContent: g.title }),
+    ...g.items.map((item) => {
+      const input = el('input', { type: 'checkbox', checked: done.includes(item) });
+      input.addEventListener('change', () => {
+        const now = [...box.querySelectorAll('input:checked')].map((i) => i.nextSibling.textContent);
+        try { localStorage.setItem(key, JSON.stringify(now)); } catch {}
+        count();
+      });
+      return el('label', {}, input, el('span', { textContent: item }));
+    }),
+  ]));
+  count();
 }
 
 /* ---------- 지도: 카카오 → OpenStreetMap → 약도 순서로 시도 ---------- */
@@ -353,6 +382,7 @@ async function build() {
     $('trip-tags').replaceChildren(...[companionLabel(), travel === 'car' ? '자차' : '대중교통', `장소 ${places.length}곳`]
       .map((t) => el('em', { textContent: '#' + t })));
     showDay(0);
+    renderChecklist();
     status('');
     return true;
   } catch (e) { status(e.message); }
@@ -505,7 +535,7 @@ function showDay(index) {
   const total = day.route.legs.reduce((s, l) => s + l.duration, 0);
   const end = day.rows.at(-1)?.leave;
   const body = el('div', { className: 'day-body' }, ...[
-    el('p', { className: 'hint', textContent: weatherText(index) }),
+    weatherText(index) && el('p', { className: 'hint', textContent: weatherText(index) }),
     guideBox,
     rainy(index) && el('p', { className: 'banner', textContent: '비나 눈 가능성이 있어요. 실내 장소를 함께 고려하고 우산을 챙기세요.' }),
     el('p', { className: 'hint', textContent: day.rows.length

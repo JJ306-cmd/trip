@@ -41,6 +41,7 @@
       <li><i aria-hidden="true">📍</i>지도 동선 안내</li>
       <li><i aria-hidden="true">🅿️</i>주차·대중교통</li>
       <li><i aria-hidden="true">⛅</i>날씨 확인</li>
+      <li><i aria-hidden="true">🧳</i>준비물 체크리스트</li>
     </ul>
     <div class="wrap">
       <h2>이런 여행지는 어때요</h2>
@@ -130,7 +131,8 @@
             <button type="button" aria-pressed="false">실내</button>
           </div>
           <label for="preference">AI에게 알려줄 취향</label>
-          <input id="preference" maxlength="150" placeholder="예: 아이와 함께, 많이 걷지 않게, 해산물">
+          <input id="preference" maxlength="150" placeholder="예: 아이와 함께, 많이 걷지 않게, 조용한 곳">
+          <p class="hint">여기는 위에 나온 후보 중에서 고르는 곳이에요. 목록에 없는 음식(예: 회)은 위쪽 "먹고 싶은 음식"에 적고 다시 검색하세요.</p>
           <div class="examples">
             <button type="button">부모님과 조용하게 다니고 싶어요</button>
             <button type="button">아이와 함께 가기 좋은 곳이 좋아요</button>
@@ -166,6 +168,11 @@
         <button type="button" data-tab="map" aria-pressed="false">지도 보기</button>
       </div>
       <section id="plan" hidden></section>
+      <details id="checklist" class="panel" hidden>
+        <summary>🧳 여행 체크리스트·준비물 <span id="check-count"></span></summary>
+        <div id="check-body"></div>
+        <p class="hint">체크한 내용은 이 기기의 브라우저에 저장돼요.</p>
+      </details>
       <div id="plan-empty" class="panel empty">
         <p><b>아직 만든 일정이 없어요</b>장소를 고르고 "일정 만들기"를 눌러 주세요.</p>
         <a class="pill" href="#create">일정 만들러 가기</a>

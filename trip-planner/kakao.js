@@ -4,6 +4,12 @@ import { estimateLeg, haversine } from './public/planner.js';
 const DAPI = 'https://dapi.kakao.com';
 const NAVI = 'https://apis-navi.kakaomobility.com';
 
+// "회를 먹고싶어" 같은 문장에서 검색어("회")만 남김. 지워서 비면 원문 그대로 사용
+export function wantKeyword(text) {
+  const word = String(text).replace(/(을|를|이|가)?\s*(먹고\s*싶|먹을래|먹자|찾아|추천|알려)\S*/g, '').replace(/\s+/g, ' ').trim();
+  return word || String(text).trim();
+}
+
 export function createKakao(key, fetchImpl = fetch) {
   async function call(url, init = {}) {
     const res = await fetchImpl(url, {
@@ -56,7 +62,8 @@ export function createKakao(key, fetchImpl = fetch) {
     solo: ['산책길', '미술관', '사찰'],
   };
 
-  async function places(region, companion, want = '') {
+  async function places(region, companion, wantText = '') {
+    const want = wantKeyword(wantText);
     const center = await geocode(region);
     if (!center) return null;
     const near = { x: center.lng, y: center.lat, radius: 20000, size: 15 };

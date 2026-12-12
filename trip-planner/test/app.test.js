@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { splitDays, orderDay, schedule, estimateLeg, MAX_FOODS_PER_DAY } from '../public/planner.js';
 import { demo } from '../demo.js';
 import { createApp } from '../server.js';
-import { createKakao } from '../kakao.js';
+import { createKakao, wantKeyword } from '../kakao.js';
 import { addTourPhotos, tourParking, tourHours, judgeParking } from '../extras.js';
 import { createTago, toMinute, todayKST } from '../tago.js';
 import { createLimiter } from '../limit.js';
 import { createGuide, carCourseLinks } from '../public/guide.js';
+import { buildChecklist } from '../public/checklist.js';
 import { createWeather, toGrid, baseTime, summarize } from '../weather.js';
 import { createAI, aiSettings } from '../ai.js';
 
@@ -329,6 +330,14 @@ test('AI: 지역 제한 오류도 화면에는 쉬운 말로, 원인은 로그�
   assert.ok(logs.some((l) => l.includes('서버 지역')));
 });
 
+test('먹고 싶은 음식: 문장에서 검색어만 뽑기', () => {
+  assert.equal(wantKeyword('회를먹고싶어'), '회');
+  assert.equal(wantKeyword('냉면 먹고 싶어요'), '냉면');
+  assert.equal(wantKeyword('해산물이 먹고싶은데'), '해산물');
+  assert.equal(wantKeyword('흑돼지'), '흑돼지');
+  assert.equal(wantKeyword('먹고싶어'), '먹고싶어'); // 다 지워지면 원문
+});
+
 test('먹고 싶은 음식: 음식점·카페에서 먼저 찾고 없으면 일반 맛집', async () => {
   const seen = [];
   const fake = async (url) => {
@@ -345,4 +354,24 @@ test('먹고 싶은 음식: 음식점·카페에서 먼저 찾고 없으면 일�
   seen.length = 0;
   assert.equal((await createKakao('k', fake).places('경주', 'family')).wanted, false);
   assert.ok(!seen.some((s) => s.startsWith('경주 냉면')));
+});
+
+test('여행 체크리스트: 조건에 맞는 항목이 들어가고 중복이 없다', () => {
+  const text = (o) => buildChecklist(o).flatMap((g) => g.items).join('\n');
+  const winterCar = text({ days: 3, companion: 'family', mode: 'car', rainy: true, date: '2026-01-10' });
+  for (const w of ['운전면허증', '우산', '핫팩', '아이 간식', '2박 분량']) assert.ok(winterCar.includes(w), w);
+  const summerTransit = text({ days: 1, companion: 'solo', mode: 'transit', date: '2026-07-10' });
+  assert.ok(summerTransit.includes('교통카드') && summerTransit.includes('선크림') && summerTransit.includes('가족·친구에게 일정 공유'));
+  assert.ok(!summerTransit.includes('운전면허증') && !summerTransit.includes('우산') && !summerTransit.includes('세면도구'));
+  const all = buildChecklist({ days: 2 }).flatMap((g) => g.items);
+  assert.equal(new Set(all).size, all.length);
+});
+
+test('화면 스크립트 파일이 모두 서버에서 내려간다', async (t) => {
+  const server = createApp().listen(0);
+  t.after(() => server.close());
+  const base = `http://localhost:${server.address().port}`;
+  const app = await (await fetch(`${base}/app.js`)).text();
+  for (const name of app.match(/from '\.\/[a-z]+\.js'/g).map((m) => m.slice(8, -1)))
+    assert.equal((await fetch(`${base}/${name}`)).status, 200, name);
 });

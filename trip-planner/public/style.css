@@ -44,7 +44,7 @@ body:not([data-view=result]) #view-result { position:absolute; left:-10000px; to
 .searchbar button { grid-column:2; grid-row:1 / span 2; width:48px; height:48px; padding:0; background:var(--accent); border:0; }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
 .chips button { border:0; border-radius:999px; padding:7px 15px; background:#ffffffe6; color:var(--fg); font-size:13px; }
-.features { position:relative; display:grid; grid-template-columns:repeat(5,1fr); list-style:none; margin:-44px 24px 32px; padding:16px 8px; background:#fff; border-radius:18px; box-shadow:var(--shadow); }
+.features { position:relative; display:grid; grid-template-columns:repeat(6,1fr); list-style:none; margin:-44px 24px 32px; padding:16px 8px; background:#fff; border-radius:18px; box-shadow:var(--shadow); }
 .features li { display:flex; flex-direction:column; align-items:center; gap:4px; font-size:13px; font-weight:700; text-align:center; border-left:1px solid var(--line); }
 .features li:first-child { border:0; }
 .features i { font-size:26px; }
@@ -165,3 +165,11 @@ svg.sketch { width:100%; height:100%; display:block; }
 .saved a { font-size:15px; font-weight:700; }
 
 .stop .remove { margin-top:6px; padding:4px 10px; font-size:12px; border:1px solid #d5dbe5; border-radius:999px; background:#fff; color:#555; }
+
+#checklist { margin-top:14px; }
+#checklist summary { cursor:pointer; font-weight:800; }
+#checklist h4 { margin:14px 0 6px; font-size:14px; }
+#checklist label { display:flex; gap:8px; align-items:flex-start; padding:5px 0; font-size:14px; }
+#checklist input { margin-top:3px; }
+#checklist input:checked + span { color:var(--muted); text-decoration:line-through; }
+#view-result[data-tab=map] #checklist { display:none; }

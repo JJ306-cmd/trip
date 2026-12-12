@@ -5,7 +5,7 @@ import { createLimiter, limitGroup } from './limit.js';
 import { createTago, KINDS, todayKST } from './tago.js';
 import { createWeather } from './weather.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createKakao } from './kakao.js';
+import { createKakao, wantKeyword } from './kakao.js';
 import { demo } from './demo.js';
 import { addTourPhotos, tourParking, tourHours } from './extras.js';
 import { aiSettings, createAI } from './ai.js';
@@ -20,6 +20,7 @@ const FILES = {
   '/style.css': ['style.css', 'text/css'],
   '/tickets.js': ['tickets.js', 'text/javascript'],
   '/guide.js': ['guide.js', 'text/javascript'],
+  '/checklist.js': ['checklist.js', 'text/javascript'],
 };
 
 const validPoint = (p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) &&
@@ -64,8 +65,9 @@ export function createApp({ restKey = '', jsKey = '', kakao = restKey ? createKa
         if (!kakao) {
           if (!region.includes('경주')) return send(res, 400, { error: 'API 키가 없어 예시 지역 "경주"만 검색할 수 있어요.' });
           const want = (url.searchParams.get('food') || '').trim().slice(0, 20);
-          const hit = demo.foods.filter((f) => `${f.name} ${f.category}`.includes(want));
-          return send(res, 200, { ...demo, demo: true, ...(want && hit.length ? { foods: hit, wanted: true } : {}) });
+          const word = want && wantKeyword(want);
+          const hit = demo.foods.filter((f) => `${f.name} ${f.category}`.includes(word));
+          return send(res, 200, { ...demo, demo: true, ...(word && hit.length ? { foods: hit, wanted: true } : {}) });
         }
         const found = await kakao.places(region, url.searchParams.get('companion'), (url.searchParams.get('food') || '').trim().slice(0, 20));
         if (!found) return send(res, 404, { error: `"${region}" 지역을 찾지 못했어요. 시·군·구 이름으로 검색해 보세요.` });
