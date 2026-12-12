@@ -144,3 +144,10 @@ export function splitDays(selected, days, start = null) {
 }
 
 export const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+// 여행 마지막 날(시작일 + 기간 - 1)이 오늘보다 앞이면 지난 여행. 날짜가 없으면 아직 지나지 않은 것으로 봄
+export function isPast(date, days, today) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return false;
+  const last = new Date(Date.parse(date) + (Math.max(1, Number(days) || 1) - 1) * 86400000).toISOString().slice(0, 10);
+  return last < today;
+}

@@ -56,7 +56,7 @@
         <p><b>다음 여행은 어디인가요?</b>조건을 고르면 하루하루의 일정으로 정리해 드려요.</p>
         <a class="pill" href="#create">여행 일정 만들기 →</a>
       </div>
-      <div id="saved" hidden><h2>저장한 일정</h2><ul id="saved-list" class="saved"></ul><p class="hint">이 기기의 브라우저에만 저장돼요. 브라우저 데이터를 지우면 사라져요.</p></div>
+      <div id="saved" hidden><h2>내 여행</h2><div class="day-tabs" id="saved-tabs"><button type="button" data-f="all" aria-pressed="true">전체</button><button type="button" data-f="upcoming" aria-pressed="false">예정된 여행</button><button type="button" data-f="past" aria-pressed="false">지난 여행</button></div><ul id="saved-list" class="saved"></ul><p class="hint">이 기기의 브라우저에만 저장돼요. 브라우저 데이터를 지우면 사라져요.</p></div>
       <p class="hint"><a href="/privacy">개인정보 안내</a></p>
     </div>
   </section>
@@ -79,7 +79,7 @@
           </div>
           <div class="grid">
             <label>돌아갈 시각 (선택)<input id="return-time" type="time"></label>
-            <label>1인 예산 (원, 선택)<input id="budget" type="number" min="0" step="10000" inputmode="numeric" placeholder="예: 200000"></label>
+            <label>1인 예산 <output id="budget-out">정하지 않음</output><input id="budget" type="range" min="0" max="1000000" step="50000" value="0"></label>
           </div>
           <label for="want">먹고 싶은 음식·카테고리 (선택)</label>
           <input id="want" placeholder="예: 냉면, 해산물, 카페, 흑돼지" maxlength="20">

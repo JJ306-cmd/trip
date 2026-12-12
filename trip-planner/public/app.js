@@ -1,5 +1,5 @@
 import { buildChecklist } from './checklist.js';
-import { splitDays, orderDay, schedule, hhmm, MAX_FOODS_PER_DAY, MAX_ATTRACTIONS_PER_DAY } from './planner.js';
+import { splitDays, orderDay, schedule, hhmm, isPast, MAX_FOODS_PER_DAY, MAX_ATTRACTIONS_PER_DAY } from './planner.js';
 import { initTickets, showTickets, travelTimes, onTravelChange } from './tickets.js';
 import { createGuide, carCourseLinks, toLink } from './guide.js';
 
@@ -390,6 +390,9 @@ async function build() {
 }
 
 // 요금을 아는 교통비만 합산 (식비·입장료·숙박은 데이터가 없어 포함하지 않음)
+const showBudget = () => { const v = Number($('budget').value); $('budget-out').textContent = v ? `${v.toLocaleString()}원` : '정하지 않음'; };
+$('budget').addEventListener('input', showBudget);
+
 function budgetText() {
   if (!plan.budget) return '';
   const fare = plan.days.reduce((sum, d) => sum + d.route.legs.reduce((t, l) => t + (l.fare || 0), 0), 0);
@@ -549,13 +552,13 @@ function showDay(index) {
     el('ol', { className: 'timeline' }, ...items),
     el('p', { className: 'hint', textContent: '체류시간은 명소 90분, 식사 60분으로 가정했어요. 영업시간·휴무일은 반영되지 않으니 방문 전에 확인하세요.' }),
   ].filter(Boolean));
-  // 날짜 머리글을 누르면 그 날을 펼치고 지도도 바꿈
-  $('plan').replaceChildren(...plan.days.flatMap((_, i) => {
-    const head = el('button', { type: 'button', className: 'day-head', onclick: () => showDay(i) },
-      el('b', { textContent: `DAY ${i + 1}` }), el('span', { textContent: dateOf(i) }));
-    head.setAttribute('aria-expanded', i === index);
-    return i === index ? [head, body] : [head];
+  // DAY 탭을 누르면 그 날로 바뀌고 지도도 같이 바뀜
+  const tabs = el('div', { className: 'day-tabs' }, ...plan.days.map((_, i) => {
+    const tab = el('button', { type: 'button', onclick: () => showDay(i) }, el('b', { textContent: `DAY ${i + 1}` }), el('small', { textContent: dateOf(i).slice(5).replace('-', '/') }));
+    tab.setAttribute('aria-pressed', i === index);
+    return tab;
   }));
+  $('plan').replaceChildren(tabs, body);
   $('plan').hidden = false;
   map(
     [...(day.origin ? [{ ...day.origin, n: '출' }] : []), ...day.rows.map((r, i) => ({ ...r.place, n: i + 1 }))],
@@ -633,7 +636,7 @@ async function restore(o) {
   const set = (id, v) => { if (v != null) $(id).value = v; };
   data = { center: o.region, attractions: o.places.filter((x) => x.type === 'attraction'), foods: o.places.filter((x) => x.type === 'food'), demo: !config.live };
   set('region', o.region.name); set('days', [1, 2, 3].includes(+o.days) ? o.days : 2); set('companion', o.k); set('start-time', o.t);
-  set('return-time', o.r); set('budget', o.b); set('origin', o.o); set('trip-date', o.d);
+  set('return-time', o.r); set('budget', o.b); showBudget(); set('origin', o.o); set('trip-date', o.d);
   const radio = document.querySelector(`input[name=mode][value=${o.m === 'transit' ? 'transit' : 'car'}]`);
   radio.checked = true; radio.dispatchEvent(new Event('change', { bubbles: true }));
   renderPicks();
@@ -651,16 +654,23 @@ $('share').addEventListener('click', async () => {
 });
 const KEY = 'trips';
 const loadTrips = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+let savedFilter = 'all';
+const today = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD (기기 시간대 기준)
 function renderSaved() {
   const list = loadTrips();
   $('saved').hidden = !list.length;
-  $('saved-list').replaceChildren(...list.map((t, i) => el('li', {},
+  for (const b of document.querySelectorAll('#saved-tabs button')) b.setAttribute('aria-pressed', b.dataset.f === savedFilter);
+  const shown = list.map((t, i) => ({ t, i, past: isPast(t.snap.d, t.snap.days, today()) }))
+    .filter(({ past }) => savedFilter === 'all' || (savedFilter === 'past') === past);
+  $('saved-list').replaceChildren(...(shown.length ? shown.map(({ t, i }) => el('li', {},
     el('a', { href: `/#s=${encode(t.snap)}`, textContent: t.title }),
+    t.snap.d && el('small', { textContent: t.snap.d.replace(/-/g, '.') }),
     el('button', { type: 'button', textContent: '삭제', onclick: () => {
       try { localStorage.setItem(KEY, JSON.stringify(list.filter((_, j) => j !== i))); } catch {}
       renderSaved();
-    } }))));
+    } }))) : [el('li', { className: 'hint', textContent: '해당하는 여행이 없어요.' })]));
 }
+for (const b of document.querySelectorAll('#saved-tabs button')) b.addEventListener('click', () => { savedFilter = b.dataset.f; renderSaved(); });
 $('save').addEventListener('click', () => {
   if (!plan) return;
   const list = [{ title: $('trip-title').textContent, snap: snapshot() }, ...loadTrips()].slice(0, 10);

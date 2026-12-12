@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { splitDays, orderDay, schedule, estimateLeg, MAX_FOODS_PER_DAY } from '../public/planner.js';
+import { splitDays, orderDay, schedule, estimateLeg, MAX_FOODS_PER_DAY, isPast } from '../public/planner.js';
 import { demo } from '../demo.js';
 import { createApp } from '../server.js';
 import { createKakao, wantKeyword } from '../kakao.js';
@@ -374,4 +374,10 @@ test('화면 스크립트 파일이 모두 서버에서 내려간다', async (t)
   const app = await (await fetch(`${base}/app.js`)).text();
   for (const name of app.match(/from '\.\/[a-z]+\.js'/g).map((m) => m.slice(8, -1)))
     assert.equal((await fetch(`${base}/${name}`)).status, 200, name);
+});
+
+test('내 여행: 마지막 날이 오늘보다 앞이면 지난 여행', () => {
+  assert.equal(isPast('2026-12-10', 2, '2026-12-12'), true);   // 12/10~11
+  assert.equal(isPast('2026-12-11', 2, '2026-12-12'), false);  // 12/12가 마지막 날
+  assert.equal(isPast('', 2, '2026-12-12'), false);
 });
